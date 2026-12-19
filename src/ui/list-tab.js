@@ -180,6 +180,7 @@ function renderListTab(view, el) {
           m.addItem((i) => i.setTitle(g.exists ? 'Оставить текущую' : 'Удалить копию').setIcon('file-check').onClick(() => view.runFor(g, c, 'keep')));
           m.addItem((i) => i.setTitle(g.exists ? 'Взять копию' : 'Восстановить из копии').setIcon('file-input').onClick(() => view.runFor(g, c, 'take')));
           if (g.exists) m.addItem((i) => i.setTitle('Оставить обе').setIcon('files').onClick(() => view.runFor(g, c, 'both')));
+          if (g.source.kind !== 'vault') m.addItem((i) => i.setTitle('Добавить в игнорируемые').setIcon('eye-off').onClick(() => view.ignoreConflict(g)));
           if (g.source.openable(c.path)) {
             m.addSeparator();
             m.addItem((i) => i.setTitle('Открыть копию').setIcon('external-link').onClick(() => core.app.workspace.openLinkText(c.path, '', 'tab')));

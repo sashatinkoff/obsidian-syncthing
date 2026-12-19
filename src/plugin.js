@@ -7,6 +7,7 @@
 const { Notice, Platform, TFile, TFolder, Menu, debounce, normalizePath } = require('obsidian');
 const { VIEW_TYPE, ICON, DEFAULT_SETTINGS } = require('./constants');
 const { VaultSource, createFolderSource } = require('./io/sources');
+const { getManagedRules, setManagedRules, normalizeRule } = require('./io/ignore-rules');
 const { scanAll, scanSource, isConflictPath, parseConflict } = require('./io/scanner');
 const { ConflictActions } = require('./io/actions');
 const { Bulk } = require('./io/bulk');
@@ -35,11 +36,31 @@ class Core {
     this.settings.deviceNames = Object.assign({}, this.settings.deviceNames);
     this.settings.excludedFolders = [...(this.settings.excludedFolders || [])];
     this.settings.externalFolders = [...(this.settings.externalFolders || [])];
+    let migratedIgnoreSettings = false;
+    const localDeviceId = this.localDeviceId();
+    for (const folder of this.settings.externalFolders) {
+      if (!folder || !Array.isArray(folder.ignoredFiles)) continue;
+      if (folder.deviceId ? folder.deviceId !== localDeviceId : !Platform.isDesktopApp) continue;
+      const legacy = folder.ignoredFiles.map(normalizeRule).filter(Boolean).map((rule) => rule.startsWith('/') ? rule : `/${rule}`);
+      const source = createFolderSource(this.app, folder);
+      if (!source) continue;
+      try {
+        const current = await getManagedRules(source);
+        const merged = [...current];
+        for (const rule of legacy) if (!merged.includes(rule)) merged.push(rule);
+        await setManagedRules(source, merged);
+        delete folder.ignoredFiles;
+        migratedIgnoreSettings = true;
+      } catch (e) {
+        console.warn('[Syncthing Conflict Resolver] не удалось перенести старые исключения в .stglobalignore', folder.path, e);
+      }
+    }
     this.journal = new Journal(this, data.journal);
     this.stats = new Stats(this, data.stats);
     this.actions = new ConflictActions(this);
     this.bulk = new Bulk(this);
     this.vaultSource = new VaultSource(this);
+    if (migratedIgnoreSettings) await this.saveData_();
 
     const host = this.host;
     host.registerView(VIEW_TYPE, (leaf) => new ConflictView(leaf, this));

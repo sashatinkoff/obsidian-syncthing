@@ -171,6 +171,119 @@ class FolderBrowserModal extends Modal {
   onClose() { this.resolve(this.result); }
 }
 
+
+class IgnoreEntryPickerModal extends Modal {
+  constructor(app, root, resolve) {
+    super(app);
+    this.root = String(root || '').replace(/\/+$/, '');
+    this.path = this.root;
+    this.resolve = resolve;
+    this.result = null;
+    this.fs = fsApi(app);
+  }
+
+  onOpen() {
+    this.modalEl.addClass('scr-modal', 'scr-picker');
+    this.titleEl.setText('Выберите файл или папку для исключения');
+    this.render();
+  }
+
+  async entries(path) {
+    const r = await this.fs.readdir({ path: toUri(path) });
+    const out = [];
+    for (const item of r.files || []) {
+      const name = typeof item === 'string' ? item : item.name;
+      let dir = typeof item === 'object' && item.type === 'directory';
+      if (typeof item === 'string') {
+        try { dir = (await this.fs.stat({ path: toUri(`${path}/${name}`) })).type === 'directory'; } catch (e) { /* пропустить недоступный */ }
+      }
+      out.push({ name, dir });
+    }
+    return out.sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name, 'ru'));
+  }
+
+  async render() {
+    const el = this.contentEl;
+    el.empty();
+    el.createDiv({ cls: 'scr-picker-crumbs', text: this.path });
+    const list = el.createDiv('scr-picker-list');
+    list.createDiv({ cls: 'scr-muted scr-pad', text: 'Загружаю…' });
+    const foot = el.createDiv('scr-modal-actions scr-picker-foot');
+    foot.createDiv({ cls: 'scr-picker-current', text: this.path });
+    button(foot, { text: 'Отмена', onClick: () => this.close() });
+    button(foot, { text: 'Выбрать папку', icon: 'check', variant: 'primary', onClick: () => { this.result = this.path; this.close(); } });
+
+    let items;
+    try { items = await this.entries(this.path); }
+    catch (e) {
+      list.empty();
+      list.createDiv({ cls: 'scr-banner scr-banner-error', text: `Не удалось открыть папку: ${e.message || e}` });
+      return;
+    }
+    list.empty();
+    if (this.path !== this.root) {
+      const up = list.createDiv('scr-picker-row is-up');
+      icon(up, 'arrow-left'); up.createSpan({ text: 'Назад' });
+      up.addEventListener('click', () => { this.path = this.path.replace(/\/[^/]+$/, '') || this.root; this.render(); });
+    }
+    if (!items.length) list.createDiv({ cls: 'scr-muted scr-pad', text: 'Папка пуста' });
+    for (const item of items) {
+      const row = list.createDiv('scr-picker-row');
+      icon(row, item.dir ? 'folder' : 'file');
+      row.createSpan({ text: item.name });
+      row.addEventListener('click', () => {
+        const target = `${this.path}/${item.name}`;
+        if (item.dir) { this.path = target; this.render(); }
+        else { this.result = target; this.close(); }
+      });
+    }
+  }
+
+  onClose() { this.resolve(this.result); }
+}
+
+/** Выбор файла или папки внутри подключённой папки. Возвращает относительный путь. */
+async function pickIgnoreEntry(app, folder) {
+  const root = String(folder && folder.path || '').replace(/[\\/]+$/, '');
+  if (!root) return null;
+  let selected = null;
+  if (Platform.isDesktopApp) {
+    try {
+      let remote = require('electron').remote;
+      if (!remote) { try { remote = require('@electron/remote'); } catch (e) { remote = null; } }
+      if (remote && remote.dialog) {
+        const win = remote.getCurrentWindow ? remote.getCurrentWindow() : undefined;
+        const result = await remote.dialog.showOpenDialog(win, {
+          title: 'Выберите файл или папку для исключения',
+          defaultPath: root,
+          properties: ['openFile', 'openDirectory', 'showHiddenFiles'],
+        });
+        if (!result.canceled && result.filePaths && result.filePaths[0]) selected = result.filePaths[0];
+      }
+    } catch (e) { new Notice(`Не удалось открыть системный пикер: ${e.message || e}`); }
+    if (!selected) return null;
+    try {
+      const path = require('path');
+      const rel = path.relative(root, selected).split(path.sep).join('/');
+      if (!rel || rel === '..' || rel.startsWith('../') || path.isAbsolute(rel)) {
+        new Notice('Можно выбирать только внутри подключённой папки');
+        return null;
+      }
+      return `/${rel}`;
+    } catch (e) { return null; }
+  }
+  if (Platform.isAndroidApp && fsApi(app)) {
+    selected = await new Promise((resolve) => new IgnoreEntryPickerModal(app, root, resolve).open());
+    if (!selected) return null;
+    const base = root.replace(/\\/g, '/');
+    const value = selected.replace(/\\/g, '/');
+    if (!value.startsWith(`${base}/`)) { new Notice('Можно выбирать только внутри подключённой папки'); return null; }
+    return `/${value.slice(base.length + 1)}`;
+  }
+  new Notice('Выбор файлов и папок недоступен на этом устройстве');
+  return null;
+}
+
 /* ---------- папки из Syncthing ---------- */
 
 class SyncthingFoldersModal extends Modal {
@@ -248,4 +361,4 @@ function expandHome(p) {
   try { return require('path').join(require('os').homedir(), p.slice(1)); } catch (e) { return p; }
 }
 
-module.exports = { pickFolder, pickFromSyncthing, ANDROID_ROOT };
+module.exports = { pickFolder, pickFromSyncthing, pickIgnoreEntry, ANDROID_ROOT };

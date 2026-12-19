@@ -8,7 +8,7 @@
 const { TFile, Platform } = require('obsidian');
 const { joinPath } = require('../util');
 
-const SKIP_DIRS = new Set(['.stversions', '.stfolder', '.stignore', '.git', 'node_modules', '.sync-conflict-trash']);
+const SKIP_DIRS = new Set(['.stversions', '.stfolder', '.stignore', '.stignore.shared', '.stglobalignore', '.git', 'node_modules', '.sync-conflict-trash']);
 
 class VaultSource {
   constructor(plugin) {
@@ -381,7 +381,9 @@ function createFolderSource(app, folder) {
   let src = null;
   if (Platform.isDesktopApp) src = new FsSource(folder.path, label);
   else if (Platform.isAndroidApp && MobileFsSource.available(app)) src = new MobileFsSource(app, folder.path, label);
-  if (src) src.versionsPath = folder.versionsPath || '.stversions';
+  if (src) {
+    src.versionsPath = folder.versionsPath || '.stversions';
+  }
   return src;
 }
 

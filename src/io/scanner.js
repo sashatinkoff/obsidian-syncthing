@@ -4,6 +4,7 @@
  */
 
 const { CONFLICT_RE, VERSION_RE } = require('../constants');
+const { getManagedRules, isIgnoredByRules } = require('./ignore-rules');
 const { basename, dirname, joinPath, parseStamp, fileKind, sameBuffers } = require('../util');
 
 function parseConflict(path) {
@@ -108,6 +109,19 @@ async function scanSource(plugin, source) {
     status.error = e.message;
     status.ms = Date.now() - started;
     return { groups, status };
+  }
+  if (source.kind !== 'vault') {
+    try {
+      const hasSharedRules = await source.exists('.stglobalignore');
+      const ignoreRules = hasSharedRules ? await getManagedRules(source) : [];
+      if (ignoreRules.length) paths = paths.filter((p) => {
+        if (isIgnoredByRules(p, ignoreRules)) return false;
+        const conflict = parseConflict(p);
+        return !(conflict && isIgnoredByRules(conflict.original, ignoreRules));
+      });
+    } catch (e) {
+      status.error = `не удалось прочитать .stignore: ${e.message}`;
+    }
   }
   status.files = paths.length;
 

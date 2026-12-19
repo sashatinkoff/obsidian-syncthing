@@ -1,9 +1,9 @@
 {
   "id": "syncthing-conflict-resolver",
   "name": "Syncthing Conflict Resolver",
-  "version": "1.3.0",
+  "version": "1.3.3",
   "minAppVersion": "1.4.10",
-  "description": "Сверка и слияние конфликтов Syncthing (*.sync-conflict-*) бок о бок, как в pull request: трёхстороннее слияние с базой из .stversions, слияние свойств по ключам, умный разбор тысяч конфликтов, статистика, папки на устройстве.",
+  "description": "Сверка и слияние конфликтов Syncthing (*.sync-conflict-*) бок о бок: трёхстороннее слияние, умный разбор, статистика, папки на устройстве и списки игнорируемых файлов.",
   "author": "Sasha Tinkoff",
   "isDesktopOnly": false
 }

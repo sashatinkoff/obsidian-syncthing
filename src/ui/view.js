@@ -13,8 +13,11 @@ const { renderListTab } = require('./list-tab');
 const { renderMergeTab } = require('./merge-tab');
 const { renderJournalTab } = require('./journal-tab');
 const { renderStatsTab } = require('./stats-tab');
+const { renderIgnoredTab } = require('./ignored-tab');
 const { updateProgress } = require('./bulk-panel');
 const { CATEGORIES } = require('../io/bulk');
+const { addManagedRule } = require('../io/ignore-rules');
+const { createFolderSource } = require('../io/sources');
 
 const ACTION_TEXT = {
   keep: 'Оставлена текущая версия',
@@ -118,6 +121,7 @@ class ConflictView extends ItemView {
     tab('merge', 'Сверка', 'git-compare', null);
     tab('stats', 'Статистика', 'bar-chart-3', null);
     tab('journal', 'Журнал', 'history', null);
+    tab('ignored', 'Игнорируемые', 'eye-off', null);
 
     const right = h.createDiv('scr-header-actions');
     const refresh = button(right, {
@@ -141,6 +145,7 @@ class ConflictView extends ItemView {
     if (this.tab === 'list') renderListTab(this, b);
     else if (this.tab === 'merge') renderMergeTab(this, b);
     else if (this.tab === 'stats') renderStatsTab(this, b);
+    else if (this.tab === 'ignored') renderIgnoredTab(this, b);
     else renderJournalTab(this, b);
   }
 
@@ -258,6 +263,30 @@ class ConflictView extends ItemView {
     if (this.session) this.session.dispose();
     this.session = null;
     this.setTab('list');
+  }
+
+  /** Добавить исходный путь конфликта в исключения соответствующей внешней папки. */
+  async ignoreConflict(group) {
+    const folder = this.core.foldersHere().find((f) => {
+      const source = require('../io/sources').createFolderSource(this.app, f);
+      return source && source.id === group.source.id;
+    });
+    if (!folder) {
+      new Notice('Для этого источника нельзя настроить список игнорируемых файлов');
+      return;
+    }
+    const source = createFolderSource(this.app, folder);
+    const path = String(group.path || '').replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
+    if (!source || !path) return;
+    try {
+      const added = await addManagedRule(source, `/${path}`);
+      if (!added) { new Notice('Этот путь уже находится в .stglobalignore'); return; }
+      new Notice(`Добавлено в .stglobalignore: /${path}`);
+      this.renderHeader();
+      await this.core.rescan();
+    } catch (e) {
+      new Notice(`Не удалось изменить .stglobalignore: ${e.message || e}`);
+    }
   }
 
   async bulk(action, pairs) {
